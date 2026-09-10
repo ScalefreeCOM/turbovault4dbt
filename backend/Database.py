@@ -17,13 +17,19 @@ class Database:
 
         # Use pathlib for cross-platform path resolution
         current_file = Path(__file__).resolve()
-        
+        root = current_file.parents[1]  # project root, one level above backend/
+
         # Robustly resolve db_path
         db_path_raw = self.config.get('db_path')
         self.db_path = str((current_file.parent / db_path_raw).resolve())
 
-        # Handle model_path by removing relative markers and joining with root
-        self.model_path = self.config.get('model_path').replace('../', '').replace('\\', '/').strip('/')
+        # Handle model_path: keep absolute paths as-is, resolve relative ones against the project root
+        model_path_raw = self.config.get('model_path')
+        if os.path.isabs(model_path_raw):
+            self.model_path = model_path_raw.replace('\\', '/').rstrip('/')
+        else:
+            clean_model_path = model_path_raw.replace('../', '').replace('\\', '/').strip('/')
+            self.model_path = str(root / clean_model_path)
 
         self.data_structure = {
             'print2FeedbackConsole': kwargs.get('print2FeedbackConsole'),
