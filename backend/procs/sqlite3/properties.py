@@ -1,4 +1,6 @@
 import os
+from backend.procs.sqlite3 import pit
+
 def get_groupname(cursor,source_name,source_object):
     query = f"""SELECT DISTINCT GROUP_NAME from source_data 
     where Source_System = '{source_name}' and Source_Object = '{source_object}'
@@ -136,13 +138,9 @@ def gen_properties(data_structure):
     and src.Source_System = '{source_name}'
     and src.Source_Object = '{source_object}'
     """
-    cursor.execute(pit_query)
-    results = cursor.fetchall()
+    results = cursor.execute(pit_query).fetchall() if pit.has_pit_metadata(cursor) else []
 
-    for pit in results:
-        pit_name = pit[0]
-        entity_name = pit[1]
-        entity_hk = pit[2]
+    for pit_name, entity_name, entity_hk in results:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
         with open(os.path.join(root,"templates","pit_test.txt"),"r") as f:
             command_tmp = f.read()

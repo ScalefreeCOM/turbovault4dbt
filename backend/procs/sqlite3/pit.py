@@ -1,5 +1,12 @@
 import os
 
+
+def has_pit_metadata(cursor):
+    return cursor.execute(
+        "SELECT 1 FROM sqlite_master WHERE type IN ('table', 'view') AND name = 'pit' COLLATE NOCASE"
+    ).fetchone() is not None
+
+
 def get_groupname(cursor,object_id):
     query = f"""SELECT DISTINCT GROUP_NAME from pit where Pit_Identifier = '{object_id}' LIMIT 1"""
     cursor.execute(query)

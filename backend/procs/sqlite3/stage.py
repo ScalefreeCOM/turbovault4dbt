@@ -150,9 +150,9 @@ def gen_prejoin_columns(cursor, source_name, source_object):
   
   command = ""  
   
-  query = f"""SELECT DISTINCT
+  query = """SELECT DISTINCT
               COALESCE(l.Prejoin_Target_Column_Alias,l.Prejoin_Extraction_Column_Name) as Prejoin_Target_Column_Name,
-              pj_src.Source_Schema_Physical_Name, 
+              pj_src.Source_System,
               pj_src.Source_Table_Physical_Name,
               l.Prejoin_Extraction_Column_Name, 
               l.Source_column_physical_name,
@@ -160,25 +160,25 @@ def gen_prejoin_columns(cursor, source_name, source_object):
               FROM standard_link l
               inner join source_data src on l.Source_Table_Identifier = src.Source_table_identifier
               inner join source_data pj_src on l.Prejoin_Table_Identifier = pj_src.Source_table_identifier
-              WHERE src.Source_System = '{source_name}' and src.Source_Object = '{source_object}'
+              WHERE src.Source_System = ? and src.Source_Object = ?
               and l.Prejoin_Table_Identifier is not NULL"""
   
   
-  cursor.execute(query)
+  cursor.execute(query, (source_name, source_object))
   prejoined_column_rows = cursor.fetchall()
   for prejoined_column in prejoined_column_rows:
 
     if command == "":
       command = "prejoined_columns:\n"
 
-    schema = prejoined_column[1]
+    prejoin_source_name = prejoined_column[1]
     table = prejoined_column[2]
     alias = prejoined_column[0]
     bk_column = prejoined_column[3]
     this_column_name = prejoined_column[4]
     ref_column_name = prejoined_column[5]
 
-    command = command + f"""\t{alias}:\n\t\tsrc_name: '{schema}'\n\t\tsrc_table: '{table}'\n\t\tbk: '{bk_column}'\n\t\tthis_column_name: '{this_column_name}'\n\t\tref_column_name: '{ref_column_name}'\n"""
+    command = command + f"""\t{alias}:\n\t\tsrc_name: '{prejoin_source_name}'\n\t\tsrc_table: '{table}'\n\t\tbk: '{bk_column}'\n\t\tthis_column_name: '{this_column_name}'\n\t\tref_column_name: '{ref_column_name}'\n"""
 
   return command
 

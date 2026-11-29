@@ -71,6 +71,14 @@ To run TurboVault4dbt, you need to install Python, as well as the required packa
 
 First, choose your metadata input platform, where you have your metadata stored, from the dropdown menu.
 
+To use a SQLite metadata file for a single run, pass its path and select **Database** under **Metadata Input**.
+
+```sh
+python main.py --db "/path/to/metadata.db"
+```
+
+Relative paths are resolved from your current working directory. The other `[Database]` settings still come from `backend/config/config.ini`.
+
 From the Sources section, choose the source objects that you would like to use. At least one source object should be selected.
 
 From the Entities section, you can select which types of entities you want to generate. These are: 
