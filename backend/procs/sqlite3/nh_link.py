@@ -1,11 +1,13 @@
+import json
 import os
 
 from backend.procs.sqlite3.hub import generate_source_models
 
-def get_groupname(cursor,object_id):
-    query = f"""SELECT DISTINCT Group_Name from non_historized_link where NH_Link_Identifier = '{object_id}' ORDER BY Target_Column_Sort_Order LIMIT 1"""
-    cursor.execute(query)
-    return cursor.fetchone()[0]
+def get_groupname(cursor, object_id):
+    query = """SELECT Group_Name FROM non_historized_link
+    WHERE NH_Link_Identifier = ? AND Target_Primary_Key_Physical_Name <> ''
+    ORDER BY Target_Column_Sort_Order LIMIT 1"""
+    return cursor.execute(query, (object_id,)).fetchone()[0]
 
 def generate_link_list(cursor, source, source_name, source_object):
 
@@ -27,37 +29,20 @@ def generate_link_list(cursor, source, source_name, source_object):
 
     return results
 
-def gen_payload(cursor,source_table_identifier):
-    src_payload= ""
-    target_payload=""
-    query = f"""SELECT Source_table_identifier,GROUP_CONCAT(Source_column_physical_name),GROUP_CONCAT(Target_column_physical_name)
-    FROM non_historized_link l 
-    WHERE 1=1
-    AND l.Source_Table_Identifier = '{source_table_identifier}'
-    AND l.Target_Primary_Key_Physical_Name IS NULL
-    GROUP BY Source_table_identifier"""
-
-    cursor.execute(query)
-    results = cursor.fetchall()
-
-    for row in results:
-       for column in row[1].split(','):
-        if src_payload == "":
-            src_payload = "\n\t\tpayload:\n"
-        src_payload = src_payload + f'\t\t\t- {column}\n'
-
-    for row in results:
-       for column in row[2].split(','):
-            if target_payload == "":
-                target_payload = "\npayload:\n"
-            target_payload = target_payload + f'\t\t- {column}\n'
-    
-
-    return src_payload,target_payload
+def gen_payload(cursor, link_id, source_table_identifier):
+    query = """SELECT Source_Column_Physical_Name, Target_Column_Physical_Name
+    FROM non_historized_link
+    WHERE NH_Link_Identifier = ? AND Source_Table_Identifier = ?
+      AND Target_Primary_Key_Physical_Name IS NULL
+    ORDER BY CAST(Target_Column_Sort_Order AS INTEGER), Target_Column_Physical_Name,
+             Source_Column_Physical_Name"""
+    mappings = cursor.execute(query, (link_id, source_table_identifier)).fetchall()
+    return {target: source for source, target in mappings}
 
 def generate_source_models(cursor, link_id):
 
     command = ""
+    target_columns = None
 
     query = f"""SELECT Source_Table_Physical_Name, Source_table_identifier,
                 GROUP_CONCAT(Target_column_physical_name)
@@ -69,7 +54,8 @@ def generate_source_models(cursor, link_id):
                 and NH_Link_Identifier = '{link_id}'
                 and Target_Primary_Key_Physical_Name <> ""
                 ORDER BY Target_Column_Sort_Order)
-                group by Source_Table_Physical_Name,Static_Part_of_Record_Source_Column
+                group by Source_Table_Physical_Name,Source_Table_Identifier,Static_Part_of_Record_Source_Column
+                order by Source_Table_Identifier
                 """
 
     cursor.execute(query)
@@ -80,7 +66,11 @@ def generate_source_models(cursor, link_id):
         source_table_identifier = source_table_row[1]
         source_table_name = source_table_row[0].lower()
         fk_columns = source_table_row[2].split(',')
-        src_payload,target_payload = gen_payload(cursor,source_table_identifier)
+        payload = gen_payload(cursor, link_id, source_table_identifier)
+        if target_columns is None:
+            target_columns = list(payload)
+        if payload.keys() != set(target_columns):
+            raise ValueError(f"Payload columns for {source_table_name} do not match the other sources for {link_id}")
 
         if len(fk_columns) > 1: 
             fk_col_output = ""
@@ -91,15 +81,17 @@ def generate_source_models(cursor, link_id):
         
         command += f"\n\tstg_{source_table_name}:\n\t\tfk_columns: {fk_col_output}"
         rsrc_static = source_table_row[3]
-        if src_payload != "":
-           command = command + src_payload
+        if payload:
+            source_columns = [payload[column] for column in target_columns]
+            command += f"\n\t\tpayload: {json.dumps(source_columns)}"
 
 
         if rsrc_static != '':
             command += f"\n\t\trsrc_static: '{rsrc_static}'"
 
 
-    return command,target_payload
+    target_payload = f"\npayload: {json.dumps(target_columns)}" if target_columns else ""
+    return command, target_payload
 
 
 def generate_link_hashkey(cursor, link_id):

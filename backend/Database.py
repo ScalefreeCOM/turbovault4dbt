@@ -5,7 +5,7 @@ import sqlite3
 import pandas as pd
 from datetime import datetime
 import time
-from backend.procs.sqlite3 import properties
+from backend.procs.sqlite3 import pit, properties
 from pathlib import Path
 image_path = os.path.join(os.path.dirname(__file__),"images")
 log = Logger('log')
@@ -65,6 +65,12 @@ class Database:
         
     def run(self):
         self.read()
+        tasks = self.todo
+        if 'Point-in-Time' in tasks and not pit.has_pit_metadata(self.data_structure['cursor']):
+            tasks = [task for task in tasks if task != 'Point-in-Time']
+            self.data_structure['print2FeedbackConsole'](
+                message='Skipping Point-in-Time because this SQLite database has no pit table.'
+            )
         if self.SourceYML:
             sources.gen_sources(self.data_structure)
 
@@ -72,7 +78,7 @@ class Database:
             seperatedNameAsList = self.data_structure['source'].split('_*-*_')
             self.data_structure['source_name']   = seperatedNameAsList[0]
             self.data_structure['source_object'] = ''.join(seperatedNameAsList[1:])
-            generate_selected_entities.generate_selected_entities(self.todo, self.data_structure)
+            generate_selected_entities.generate_selected_entities(tasks, self.data_structure)
             if self.Properties:
                 try:
                     properties.gen_properties(self.data_structure)

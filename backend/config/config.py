@@ -2,7 +2,7 @@ import os
 from configparser import ConfigParser
 
 class MetadataInputConfig:
-    def __init__(self)->None:
+    def __init__(self, db_path=None) -> None:
         self.supportedPlatforms: list = ['Excel','Google Sheets','Snowflake','BigQuery','Database']        
         self.configExpectedFields: dict ={
         'Snowflake':[
@@ -55,6 +55,9 @@ class MetadataInputConfig:
         'config':None, 
         }
         self.read()
+        if db_path is not None and self.data['config'].has_section('Database'):
+            # ConfigParser treats percent signs as interpolation markers.
+            self.data['config']['Database']['db_path'] = str(db_path).replace('%', '%%')
         try:
             self.validate()
         except:
