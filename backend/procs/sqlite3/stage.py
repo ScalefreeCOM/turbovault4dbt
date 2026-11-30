@@ -1,5 +1,7 @@
 import os
 
+from backend.procs.sqlite3.hub import synthetic_bk_position_sql
+
 
 def _render_hashed_columns(rows):
   """Render each hash definition once with ordered, unique columns."""
@@ -53,12 +55,14 @@ def get_groupname(cursor,source_name,source_object):
     return cursor.fetchone()[0]
 
 def gen_hashed_columns(cursor, hashdiff_naming, source_name,source_object):
+  padding_position = synthetic_bk_position_sql(cursor)
   query = f"""
               SELECT Target_Primary_Key_Physical_Name, GROUP_CONCAT(Source_Column_Physical_Name), FALSE FROM 
               (SELECT COALESCE(h.Target_Role_Primary_Key_Physical_Name,h.Target_Primary_Key_Physical_Name) as Target_Primary_Key_Physical_Name, h.Source_Column_Physical_Name
               FROM standard_hub h
               inner join source_data src on h.Source_Table_Identifier = src.Source_table_identifier
               WHERE src.Source_System = '{source_name}' and src.Source_Object = '{source_object}'
+              AND {padding_position} = 0
               ORDER BY h.Target_Column_Sort_Order) 
               GROUP BY Target_Primary_Key_Physical_Name
 
@@ -146,6 +150,24 @@ def gen_hashed_columns(cursor, hashdiff_naming, source_name,source_object):
   return _render_hashed_columns(results)
 
 
+def gen_missing_columns(cursor, source_name, source_object):
+  padding_position = synthetic_bk_position_sql(cursor)
+  cursor.execute(f"""
+      SELECT DISTINCT h.Source_Column_Physical_Name
+      FROM standard_hub h
+      JOIN source_data src ON h.Source_Table_Identifier = src.Source_Table_Identifier
+      WHERE src.Source_System = ? AND src.Source_Object = ? AND {padding_position} > 0
+      ORDER BY h.Source_Column_Physical_Name
+  """, (source_name, source_object))
+  padding_columns = cursor.fetchall()
+  if not padding_columns:
+    return ""
+
+  return "missing_columns:\n" + "".join(
+    f"\t{name}: '{{{{ dbt.type_string() }}}}'\n" for (name,) in padding_columns
+  )
+
+
 def gen_prejoin_columns(cursor, source_name, source_object):
   
   command = ""  
@@ -218,6 +240,7 @@ def generate_stage(data_structure):
     pass
   
   hashed_columns = gen_hashed_columns(cursor, hashdiff_naming, source_name, source_object)
+  missing_columns = gen_missing_columns(cursor, source_name, source_object)
   prejoins = gen_prejoin_columns(cursor, source_name, source_object)
   try:
     multiactive = gen_multiactive_columns(cursor, source_name, source_object) ## TODO: here the code fails and generates None
@@ -245,6 +268,7 @@ def generate_stage(data_structure):
       command_tmp = f.read()
   f.close()
   command = command_tmp.replace("@@RecordSource",rs).replace("@@LoadDate",ldts).replace("@@HashedColumns", hashed_columns).replace("@@PrejoinedColumns",prejoins).replace('@@SourceName',source_system_name).replace('@@SourceTable',source_table_name).replace('@@SCHEMA',stage_default_schema).replace('@@MultiActive',multiactive)
+  command = command.replace("@@MissingColumns", missing_columns)
 
   filename = os.path.join(model_path , f"stg_{source_table_name.lower()}.sql")
     
