@@ -406,14 +406,17 @@ class MainApp(QWidget):
         self.sourcesList.setDisabled(False)
         self.deselectAllTasksBtn.setDisabled(False)
         self.tasksList.setDisabled(False)
-        if os.name == 'nt':
-            subprocess.Popen(f'explorer "{os.path.abspath("./models/")}"')
+        output_dir = self.events.getOutputDir(self.selections['SourcePlatform'])
+        if not os.path.isdir(output_dir):
+            self.print2FeedbackConsole(message=f'Output folder not found: {output_dir}')
+        elif os.name == 'nt':
+            subprocess.Popen(f'explorer "{output_dir}"')
         elif os.name == 'posix':
             import platform
             if platform.system() == 'Darwin':
-                subprocess.Popen(['open', os.path.abspath("./models/")])
+                subprocess.Popen(['open', output_dir])
             else:
-                subprocess.Popen(['xdg-open', os.path.abspath("./models/")])
+                subprocess.Popen(['xdg-open', output_dir])
         self.enableWidgets(True)
         
     def onStart(self):

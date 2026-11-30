@@ -1,3 +1,4 @@
+import os
 from backend.turbovault import TurboVault
 class Events:
     def __init__(self, **kwargs) -> None:
@@ -78,3 +79,18 @@ class Events:
                 Properties= selections['Properties'],
                 ) 
             self.TurboVault.doRunForDatabase()
+
+    def getOutputDir(self, selection: str) -> str:
+        attr = {
+            'Excel': 'excel',
+            'Google Sheets': 'googleSheets',
+            'Snowflake': 'snowflake',
+            'BigQuery': 'bigquery',
+            'Database': 'Database',
+        }.get(selection)
+        source = getattr(self.TurboVault, attr, None) if attr else None
+        model_path = source.data_structure.get('model_path') if source else None
+        if not model_path:
+            return os.path.abspath('./models/')
+        # Placeholders like @@GroupName resolve per entity, so open their common parent.
+        return os.path.abspath(model_path.split('@@')[0])
