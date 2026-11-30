@@ -6,7 +6,7 @@ source_model:
   '@@SourceName': '@@SourceTable'
 hashed_columns:
 @@HashedColumns
-@@PrejoinedColumns
+@@MissingColumns@@PrejoinedColumns
 @@MultiActive
 rsrc: '@@RecordSource' 
 ldts: '@@LoadDate'

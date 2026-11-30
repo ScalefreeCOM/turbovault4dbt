@@ -1,5 +1,5 @@
 {{ config(schema='@@Schema',
-    materialized='incremental') }}
+    materialized='incremental'@@OnSchemaChange) }}
 
 {%- set yaml_metadata -%}
 source_models: @@SourceModels

@@ -1,12 +1,25 @@
 import os
+
+
+def synthetic_bk_position_sql(cursor):
+    """Return the SQL expression for the padding position in this metadata export."""
+    cursor.execute("SELECT 1 FROM pragma_table_info('standard_hub') WHERE lower(name) = 'synthetic_bk_position'")
+    if cursor.fetchone():
+        return 'COALESCE(CAST(h.Synthetic_Bk_Position AS INTEGER), 0)'
+    return 'CAST(0 AS INTEGER)'
+
+
 def get_groupname(cursor,object_id):
     query = f"""SELECT DISTINCT GROUP_NAME from standard_hub where Hub_Identifier = '{object_id}' ORDER BY Is_Primary_Source LIMIT 1"""
     cursor.execute(query)
     return cursor.fetchone()[0]
 
 def generate_hub_list(cursor, source, source_name, source_object):
-    
-    query = f"""SELECT Hub_Identifier,Target_Hub_table_physical_name,GROUP_CONCAT(distinct Business_Key_Physical_Name)
+    padding_position = synthetic_bk_position_sql(cursor)
+
+    query = f"""SELECT Hub_Identifier,Target_Hub_table_physical_name,GROUP_CONCAT(distinct Business_Key_Physical_Name),
+                EXISTS (SELECT 1 FROM standard_hub h
+                        WHERE h.Hub_Identifier = primary_keys.Hub_Identifier AND {padding_position} > 0) AS has_padding
                 from 
                 (SELECT h.Hub_Identifier,h.Target_Hub_table_physical_name,(Business_Key_Physical_Name),h.Group_Name    
                 FROM standard_hub h
@@ -15,8 +28,8 @@ def generate_hub_list(cursor, source, source_name, source_object):
                 and src.Source_System = '{source_name}'
                 and src.Source_Object = '{source_object}'
                 and h.Is_Primary_Source = '1'
-                ORDER BY h.Target_Column_Sort_Order
-                )
+                ORDER BY {padding_position}, h.Target_Column_Sort_Order
+                ) AS primary_keys
                 group by Hub_Identifier,Target_Hub_table_physical_name
                 """
 
@@ -29,6 +42,7 @@ def generate_hub_list(cursor, source, source_name, source_object):
 def generate_source_models(cursor, hub_id):
 
     command = ""
+    padding_position = synthetic_bk_position_sql(cursor)
 
     query = f"""SELECT Source_Table_Physical_Name,GROUP_CONCAT(Source_Column_Physical_Name),Hashkey,Static_Part_of_Record_Source_Column
                 FROM 
@@ -38,7 +52,7 @@ def generate_source_models(cursor, hub_id):
                 inner join source_data src on h.Source_Table_Identifier = src.Source_table_identifier
                 where 1=1
                 and Hub_Identifier = '{hub_id}'
-                ORDER BY h.Target_Column_Sort_Order)
+                ORDER BY {padding_position}, h.Target_Column_Sort_Order)
                 group by Source_Table_Physical_Name,Hashkey,Static_Part_of_Record_Source_Column
                 """
 
@@ -93,11 +107,8 @@ def generate_hub(data_structure):
     source_object = data_structure['source_object'] 
     hub_list = generate_hub_list(cursor=cursor, source=source, source_name= source_name, source_object= source_object)
 
-    for hub in hub_list:
-
-        hub_name = hub[1]
-        hub_id = hub[0]
-        bk_list = hub[2].split(',')
+    for hub_id, hub_name, business_keys, has_padding in hub_list:
+        bk_list = business_keys.split(',')
         group_name = 'RDV/' + get_groupname(cursor,hub_id)
 
         bk_string = ""
@@ -106,13 +117,14 @@ def generate_hub(data_structure):
 
         source_models = generate_source_models(cursor, hub_id)
         hashkey = generate_hashkey(cursor, hub_id)
+        schema_change_config = ",\n    on_schema_change='append_new_columns'" if has_padding else ""
     
         #with open(os.path.join(".","templates","hub.txt"),"r") as f:
         root = os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')
         with open(os.path.join(root,"templates","hub.txt"),"r") as f:
             command_tmp = f.read()
         f.close()
-        command = command_tmp.replace('@@Schema', rdv_default_schema).replace('@@SourceModels', source_models).replace('@@Hashkey', hashkey).replace('@@BusinessKeys', bk_string)
+        command = command_tmp.replace('@@Schema', rdv_default_schema).replace('@@SourceModels', source_models).replace('@@Hashkey', hashkey).replace('@@BusinessKeys', bk_string).replace('@@OnSchemaChange', schema_change_config)
            
         model_path = model_path.replace('@@GroupName',group_name).replace('@@SourceSystem',source_name).replace('@@timestamp',generated_timestamp)
         filename = os.path.join(model_path,  f"{hub_name}.sql")
